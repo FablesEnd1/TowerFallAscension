@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TowerFall Ascension — Web</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="setup">
+    <h1>TowerFall Ascension <span>for the web</span></h1>
+    <p>This page runs <strong>your own copy</strong> of TowerFall Ascension in the browser.
+       No game files are hosted here: pick the folder where the game is installed, and it is
+       loaded locally on this device.</p>
+    <ol>
+      <li>Install TowerFall Ascension (Windows version; the Dark World expansion is optional).</li>
+      <li>Click below and choose the install folder — the one that contains <code>TowerFall.exe</code>
+          and <code>Content</code>.</li>
+    </ol>
+    <label class="button" id="pick-label">
+      Choose TowerFall folder…
+      <input type="file" id="pick" webkitdirectory directory multiple hidden>
+    </label>
+    <button class="button" id="cached" hidden>Play with previously loaded files</button>
+    <p id="status" role="status"></p>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <details>
+      <summary>Controls</summary>
+      <p>Keyboard: arrows to move and aim, C jump, X shoot, Shift dodge/catch, Enter pause. In menus, C confirms and X goes back.
+         Gamepads plugged into this computer work too (press a button after the page loads).
+         Up to 4 players.</p>
+    </details>
+    <p class="fine">Saves are stored in this browser. Clearing site data removes them.</p>
+  </main>
+  <div id="game" hidden>
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    <button id="fullscreen" title="Fullscreen">⛶</button>
+  </div>
+  <script type="module" src="main.js"></script>
+</body>
+</html>
