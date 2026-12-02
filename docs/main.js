@@ -1,7 +1,7 @@
 const GAME_ROOT = '';
 const SAVE_DIR = '/save';
 const CACHE_DB = 'towerfall-web-files';
-const GAME_ZIP_URL = 'https://api.github.com/repos/FablesEnd1/TowerFallAscension/releases/assets/823408411';
+const GAME_ZIP_URL = 'https://proxy.corsfix.com/?https://github.com/FablesEnd1/TowerFallAscension/releases/download/V1.0/towerfall-web-files.zip';
 
 const $ = (id) => document.getElementById(id);
 const status = (msg, isError = false) => {
@@ -166,7 +166,7 @@ async function downloadAndPlay() {
   try {
     status('Connecting to GitHub Releases…');
     showProgress('Downloading game archive…', null, 'Connecting to GitHub');
-    const response = await fetch(GAME_ZIP_URL, { mode: 'cors', cache: 'no-cache', headers: { Accept: 'application/octet-stream' } });
+    const response = await fetch(GAME_ZIP_URL, { mode: 'cors', cache: 'no-cache' });
     if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status} while downloading the ZIP.`);
     const total = Number(response.headers.get('content-length')) || 0;
     let received = 0;
