@@ -12,18 +12,30 @@
     <p>This page runs <strong>your own copy</strong> of TowerFall Ascension in the browser.
        No game files are hosted here: pick the folder where the game is installed, and it is
        loaded locally on this device.</p>
+
+    <section class="panel" aria-label="Status">
+      <h2>Status</h2>
+      <ul id="steps">
+        <li data-step="env"     class="pending"><span class="icon"></span><span class="label">Browser check</span><span class="detail"></span></li>
+        <li data-step="engine"  class="pending"><span class="icon"></span><span class="label">Download game engine</span><span class="detail"></span></li>
+        <li data-step="files"   class="pending"><span class="icon"></span><span class="label">Load your TowerFall files</span><span class="detail"></span></li>
+        <li data-step="start"   class="pending"><span class="icon"></span><span class="label">Start the game</span><span class="detail"></span></li>
+      </ul>
+      <progress id="progress" max="1" value="0" hidden></progress>
+      <p id="status" role="status" aria-live="polite">Loading…</p>
+      <pre id="error" hidden></pre>
+    </section>
+
     <ol>
       <li>Install TowerFall Ascension (Windows version; the Dark World expansion is optional).</li>
       <li>Click below and choose the install folder — the one that contains <code>TowerFall.exe</code>
           and <code>Content</code>.</li>
     </ol>
-    <label class="button" id="pick-label">
+    <label class="button disabled" id="pick-label">
       Choose TowerFall folder…
-      <input type="file" id="pick" webkitdirectory directory multiple hidden>
+      <input type="file" id="pick" webkitdirectory directory multiple hidden disabled>
     </label>
-    <button class="button" id="cached" hidden>Play with previously loaded files</button>
-    <p id="status" role="status"></p>
-    <progress id="progress" max="1" value="0" hidden></progress>
+    <button class="button secondary" id="cached" hidden>Play with previously loaded files</button>
     <details>
       <summary>Controls</summary>
       <p>Keyboard: arrows to move and aim, C jump, X shoot, Shift dodge/catch, Enter pause. In menus, C confirms and X goes back.
@@ -34,8 +46,41 @@
   </main>
   <div id="game" hidden>
     <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+    <div id="hud"><span id="hud-dot"></span><span id="hud-text">Starting…</span></div>
     <button id="fullscreen" title="Fullscreen">⛶</button>
   </div>
+  <script>
+    // Runs even if the module script below can't load, so failures are never silent.
+    (function () {
+      function show(msg) {
+        if (window.__tfHandled) return;
+        var s = document.getElementById('status'), e = document.getElementById('error');
+        s.textContent = 'Something went wrong. Details below.'; s.className = 'error';
+        e.hidden = false; e.textContent += msg + '\n';
+        var setup = document.getElementById('setup'), game = document.getElementById('game');
+        if (setup.hidden) { setup.hidden = false; game.hidden = true; }
+      }
+      window.__tfShowError = show;
+      window.addEventListener('error', function (ev) {
+        var t = ev.target;
+        if (t && t !== window && (t.src || t.href)) show('Could not load ' + (t.src || t.href));
+        else show(ev.message + (ev.filename ? ' (' + ev.filename + ':' + ev.lineno + ')' : ''));
+      }, true);
+      window.addEventListener('unhandledrejection', function (ev) {
+        var r = ev.reason; show((r && (r.stack || r.message)) || String(r));
+      });
+      if (location.protocol === 'file:') {
+        show('This page was opened straight from your disk (file://). Browsers block that.\n' +
+             'Open it from a web address instead, e.g. GitHub Pages, itch.io, or run\n' +
+             '  python3 -m http.server 8080\nin this folder and visit http://localhost:8080');
+      }
+      setTimeout(function () {
+        if (!window.__tfEngineStarted && !document.getElementById('error').textContent)
+          show('The game engine did not start after 60 seconds. Check your connection, then reload.\n' +
+               'If you host this yourself, make sure the _framework folder was uploaded too.');
+      }, 60000);
+    })();
+  </script>
   <script type="module" src="main.js"></script>
 </body>
 </html>

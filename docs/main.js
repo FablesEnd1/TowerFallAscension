@@ -1,14 +1,119 @@
-import { dotnet } from './_framework/dotnet.js';
-
 const GAME_ROOT = ''; // FNA's TitleContainer resolves Content/ against the app base directory (/)
 const SAVE_DIR = '/save';
 const CACHE_DB = 'towerfall-web-files';
 
 const $ = (id) => document.getElementById(id);
-const status = (msg, isError = false) => { $('status').textContent = msg; $('status').classList.toggle('error', isError); };
 
-// Only the parts of the install the game actually reads.
-const wanted = (rel) => rel === 'TowerFall.exe' || /^(Content|DarkWorldContent|Workshop)\//i.test(rel);
+// ---------- Status UI ----------
+function status(msg, isError = false) {
+  $('status').textContent = msg;
+  $('status').className = isError ? 'error' : '';
+}
+function step(name, state, detail = '') {
+  const li = document.querySelector(`#steps li[data-step="${name}"]`);
+  if (!li) return;
+  li.className = state; // pending | active | done | failed
+  li.querySelector('.detail').textContent = detail;
+}
+function progress(fraction) {
+  const p = $('progress');
+  if (fraction == null) { p.hidden = true; return; }
+  p.hidden = false; p.value = fraction;
+}
+function fail(stepName, message, details = '') {
+  console.error(message, details);
+  if (stepName) step(stepName, 'failed');
+  progress(null);
+  $('game').hidden = true; $('setup').hidden = false;
+  status(message, true);
+  const e = $('error');
+  e.hidden = !details; e.textContent = details;
+  setPickerEnabled(true);
+}
+function setPickerEnabled(on) {
+  $('pick').disabled = !on;
+  $('pick-label').classList.toggle('disabled', !on);
+  $('cached').disabled = !on;
+}
+const mb = (n) => (n / 1048576).toFixed(n > 10485760 ? 0 : 1) + ' MB';
+
+// ---------- 1. Browser check ----------
+step('env', 'active');
+const problems = [];
+if (location.protocol === 'file:') problems.push('Opened from disk (file://) — serve it from a web address.');
+if (typeof WebAssembly !== 'object') problems.push('WebAssembly is not supported.');
+const gl = document.createElement('canvas').getContext('webgl2');
+if (!gl) problems.push('WebGL 2 is not available (try another browser, or enable hardware acceleration).');
+if (!('indexedDB' in window)) problems.push('IndexedDB is unavailable, so saves will not be kept.');
+const fatal = problems.filter((p) => !p.startsWith('IndexedDB'));
+if (fatal.length) {
+  fail('env', 'This browser can\'t run the game.', problems.join('\n'));
+  window.__tfHandled = true; throw new Error('environment check failed');
+}
+step('env', 'done', problems.length ? problems.join(' ') : 'WebGL 2 and WebAssembly OK');
+
+// ---------- 2. Engine (.NET runtime + FNA) ----------
+step('engine', 'active', 'starting download…');
+status('Downloading the game engine (about 24 MB, once)…');
+let dotnet;
+try {
+  ({ dotnet } = await import('./_framework/dotnet.js'));
+} catch (e) {
+  fail('engine', 'Could not load the game engine files.',
+    `${e}\n\nIf you uploaded this site yourself, make sure the whole folder was uploaded, including _framework/.\n` +
+    'On GitHub Pages, the repository needs an empty .nojekyll file, or folders starting with "_" are dropped.');
+  window.__tfHandled = true; throw e;
+}
+
+const canvas = $('canvas');
+let runtime;
+try {
+  runtime = await dotnet
+    .withModuleConfig({
+      canvas,
+      onDownloadResourceProgress: (loaded, total) => {
+        if (!total) return;
+        progress(loaded / total);
+        step('engine', 'active', `${loaded} / ${total} files`);
+      },
+    })
+    .withApplicationArgumentsFromQuery()
+    .create();
+} catch (e) {
+  fail('engine', 'The game engine failed to start.', String(e && (e.stack || e)));
+  window.__tfHandled = true; throw e;
+}
+const { setModuleImports, getAssemblyExports, getConfig, Module } = runtime;
+const FS = Module.FS;
+setModuleImports('main.js', { onMessageBox: (text) => alert(text) });
+const exports = (await getAssemblyExports(getConfig().mainAssemblyName)).TowerFallWeb.Program;
+await runtime.runMain(getConfig().mainAssemblyName, []);
+window.__tfEngineStarted = true;
+progress(null);
+
+// Persisted saves (IndexedDB-backed folder).
+let savesOk = true;
+try {
+  FS.mkdir(SAVE_DIR);
+  FS.mount(FS.filesystems.IDBFS, {}, SAVE_DIR);
+  await new Promise((res, rej) => FS.syncfs(true, (err) => (err ? rej(err) : res())));
+} catch (e) {
+  savesOk = false;
+  console.warn('Saves will not persist:', e);
+}
+let saving = false;
+const persistSaves = () => {
+  if (!savesOk || saving) return; saving = true;
+  FS.syncfs(false, (err) => { saving = false; if (err) console.warn('save sync failed', err); });
+};
+setInterval(persistSaves, 5000);
+addEventListener('visibilitychange', () => { if (document.hidden) persistSaves(); });
+addEventListener('pagehide', persistSaves);
+
+step('engine', 'done', savesOk ? 'ready' : 'ready (saves won\'t be kept in this browser)');
+step('files', 'active', 'waiting for you to choose the folder');
+status('Ready! Choose your TowerFall folder to begin.');
+setPickerEnabled(true);
 
 // ---------- IndexedDB cache of the player's own files (so they don't re-pick every visit) ----------
 function openCache() {
@@ -26,7 +131,7 @@ async function cacheFiles(entries) {
     const store = tx.objectStore('files');
     store.clear();
     for (const [rel, file] of entries) store.put(file, rel);
-    tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    tx.oncomplete = resolve; tx.onerror = () => reject(tx.error); tx.onabort = () => reject(tx.error);
   });
   db.close();
 }
@@ -42,37 +147,13 @@ async function loadCachedFiles() {
   db.close();
   return out;
 }
+try {
+  if ((await loadCachedFiles()).some(([rel]) => rel === 'TowerFall.exe')) $('cached').hidden = false;
+} catch { /* no cache yet */ }
 
-// ---------- .NET runtime ----------
-const canvas = $('canvas');
-const runtime = await dotnet
-  .withModuleConfig({ canvas })
-  .withApplicationArgumentsFromQuery()
-  .create();
-const { setModuleImports, getAssemblyExports, getConfig, Module } = runtime;
-const FS = Module.FS;
-
-setModuleImports('main.js', {
-  onMessageBox: (text) => alert(text),
-});
-const exports = (await getAssemblyExports(getConfig().mainAssemblyName)).TowerFallWeb.Program;
-await runtime.runMain(getConfig().mainAssemblyName, []);
-
-// Persisted saves (IndexedDB-backed folder).
-FS.mkdir(SAVE_DIR);
-FS.mount(Module.IDBFS ?? FS.filesystems.IDBFS, {}, SAVE_DIR);
-await new Promise((res) => FS.syncfs(true, () => res()));
-let saving = false;
-const persistSaves = () => {
-  if (saving) return; saving = true;
-  FS.syncfs(false, (err) => { saving = false; if (err) console.warn('save sync failed', err); });
-};
-setInterval(persistSaves, 5000);
-addEventListener('visibilitychange', () => { if (document.hidden) persistSaves(); });
-addEventListener('pagehide', persistSaves);
-
-status('Ready. Choose your TowerFall folder to begin.');
-try { if ((await loadCachedFiles()).some(([rel]) => rel === 'TowerFall.exe')) $('cached').hidden = false; } catch { /* no cache yet */ }
+// ---------- 3. Game files ----------
+// Only the parts of the install the game actually reads.
+const wanted = (rel) => rel === 'TowerFall.exe' || /^(Content|DarkWorldContent|Workshop)\//i.test(rel);
 
 function mkdirp(path) {
   let cur = '';
@@ -83,60 +164,113 @@ function mkdirp(path) {
 }
 
 async function writeToFS(entries) {
-  $('progress').hidden = false;
-  let done = 0;
+  const total = entries.reduce((n, [, f]) => n + f.size, 0);
+  let bytes = 0, done = 0;
   for (const [rel, file] of entries) {
     const dest = `${GAME_ROOT}/${rel}`;
     mkdirp(dest.substring(0, dest.lastIndexOf('/')));
     FS.writeFile(dest, new Uint8Array(await file.arrayBuffer()));
-    done++;
+    bytes += file.size; done++;
     if (done % 25 === 0 || done === entries.length) {
-      $('progress').value = done / entries.length;
-      status(`Loading game files… ${done} / ${entries.length}`);
+      progress(bytes / total);
+      step('files', 'active', `${done} / ${entries.length} files · ${mb(bytes)} / ${mb(total)}`);
       await new Promise(requestAnimationFrame);
     }
   }
+  return total;
 }
 
+function describe(entries) {
+  const has = (re) => entries.some(([rel]) => re.test(rel));
+  if (!has(/^TowerFall\.exe$/)) return { error: 'TowerFall.exe was not found in that folder.' };
+  if (!has(/^Content\//i)) return { error: 'The Content folder is missing next to TowerFall.exe.' };
+  return { dlc: has(/^DarkWorldContent\//i) };
+}
+
+// ---------- 4. Start ----------
 async function boot(entries) {
-  $('pick').disabled = true; $('cached').disabled = true;
-  await writeToFS(entries);
-  status('Starting…');
+  setPickerEnabled(false);
+  $('error').hidden = true;
+  const info = describe(entries);
+  if (info.error) return fail('files', info.error, 'Pick the folder TowerFall is installed in — the one containing TowerFall.exe and Content.');
+
+  step('files', 'active');
+  status('Loading your game files into memory…');
+  let total;
+  try {
+    total = await writeToFS(entries);
+  } catch (e) {
+    return fail('files', 'Could not load the game files (the browser may be out of memory).', String(e && (e.stack || e)));
+  }
+  progress(null);
+  step('files', 'done', `${entries.length} files, ${mb(total)}${info.dlc ? ' · Dark World found' : ''}`);
+
+  step('start', 'active', 'patching and starting (the screen may pause for a few seconds)…');
+  status('Starting the game…');
+  await new Promise((r) => setTimeout(r, 50)); // let the status paint before the synchronous start
   $('setup').hidden = true; $('game').hidden = false;
   canvas.focus();
+
   const err = exports.Start('/');
-  if (err) return fail(err);
-  const frame = () => {
+  if (err) return fail('start', 'The game could not start.', err);
+  step('start', 'done', 'running');
+  runLoop();
+}
+
+// ---------- Frame loop + in-game status ----------
+let frames = 0, lastFpsTime = performance.now(), hudTimer = 0;
+function showHud(text, ok = true) {
+  $('hud-text').textContent = text;
+  $('hud').classList.toggle('bad', !ok);
+  $('hud').classList.add('visible');
+  clearTimeout(hudTimer);
+  hudTimer = setTimeout(() => $('hud').classList.remove('visible'), 3000);
+}
+function runLoop() {
+  showHud('Running');
+  const frame = (now) => {
     const e = exports.Frame();
-    if (e) return fail(e);
+    if (e) return fail('start', 'The game stopped with an error.', e);
+    frames++;
+    if (now - lastFpsTime >= 1000) {
+      const fps = Math.round((frames * 1000) / (now - lastFpsTime));
+      $('hud-text').textContent = `Running · ${fps} fps${savesOk ? ' · saves on' : ' · saves off'}`;
+      $('hud').classList.toggle('bad', fps < 40);
+      frames = 0; lastFpsTime = now;
+    }
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
 }
+addEventListener('mousemove', () => { if (!$('game').hidden) showHud($('hud-text').textContent, !$('hud').classList.contains('bad')); });
+addEventListener('gamepadconnected', (e) => { if (!$('game').hidden) showHud(`Gamepad connected: ${e.gamepad.id.split('(')[0].trim()}`); });
+addEventListener('gamepaddisconnected', () => { if (!$('game').hidden) showHud('Gamepad disconnected', false); });
 
-function fail(err) {
-  console.error(err);
-  $('game').hidden = true; $('setup').hidden = false;
-  status('The game stopped with an error:\n' + err, true);
-}
-
+// ---------- Inputs ----------
 $('pick').addEventListener('change', async (ev) => {
   const files = [...ev.target.files];
-  const exe = files.find((f) => /(^|\/)TowerFall\.exe$/i.test(f.webkitRelativePath));
-  if (!exe) return status('That folder does not contain TowerFall.exe. Pick the game\'s install folder.', true);
+  ev.target.value = '';
+  if (!files.length) return;
+  const exe = files.find((f) => /(^|\/)TowerFall\.exe$/i.test(f.webkitRelativePath || f.name));
+  if (!exe) {
+    return fail('files', 'That folder does not contain TowerFall.exe.',
+      `You picked ${files.length} files from "${(files[0].webkitRelativePath || '').split('/')[0]}". ` +
+      'Pick the game\'s install folder (the one with TowerFall.exe and Content inside).');
+  }
   const prefix = exe.webkitRelativePath.slice(0, -'TowerFall.exe'.length);
   const entries = files
     .filter((f) => f.webkitRelativePath.startsWith(prefix))
     .map((f) => [f.webkitRelativePath.slice(prefix.length), f])
     .filter(([rel]) => wanted(rel));
-  status('Remembering files in this browser for next time…');
+  step('files', 'active', 'remembering files in this browser for next time…');
   try { await cacheFiles(entries); } catch (e) { console.warn('could not cache files', e); }
   boot(entries);
 });
 
 $('cached').addEventListener('click', async () => {
-  const entries = await loadCachedFiles();
-  if (!entries.some(([rel]) => rel === 'TowerFall.exe')) return status('No saved game files found. Choose your TowerFall folder instead.', true);
+  let entries = [];
+  try { entries = await loadCachedFiles(); } catch (e) { console.warn(e); }
+  if (!entries.some(([rel]) => rel === 'TowerFall.exe')) return fail('files', 'No saved game files found. Choose your TowerFall folder instead.');
   boot(entries);
 });
 

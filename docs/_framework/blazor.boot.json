@@ -1,7 +1,7 @@
 {
   "mainAssemblyName": "TowerFallWeb",
   "resources": {
-    "hash": "sha256-WtcjfnnLeJ4rbtPTo7ug6n2eOLaddB7gphGysyLVfXM=",
+    "hash": "sha256-YPOvuh/rMdJfKmF671eLZjA26Wx855rcCOC3J/cYs1w=",
     "jsModuleNative": {
       "dotnet.native.8.0.34.98iwl8ttwk.js": "sha256-+nNLO7xLLfDGshvEMbdnIhUnHmXnz6rnxvyeaSmmlBQ="
     },
@@ -184,8 +184,8 @@
       "System.Xml.XmlSerializer.wasm": "sha256-mTtlIt5oKpvx6MYMVzoK2oMMRDVHskEX15iYotmTe9w=",
       "System.Xml.XPath.wasm": "sha256-lqzHuAgnxJeoxrAO50+tIRlq2zirypGAachWbEjqOlA=",
       "System.Xml.XPath.XDocument.wasm": "sha256-iUxpaliiPUcujct88cIdZS/QrtW44U7eIv25zAEDQW8=",
-      "TFWeb.Stubs.wasm": "sha256-dfEiJ+G79yJV73K6xtw8hOHG9Aj+6HLua/3t1ktKEKA=",
-      "TowerFallWeb.wasm": "sha256-HhE1zfLTbmXZA5jE0U9arGzG5zOzZ1Yg3u82X0oOXJE=",
+      "TFWeb.Stubs.wasm": "sha256-ifF9UZshZR+EznDFwh9oIEBzwIfAEHLVJUt9GEbMpFI=",
+      "TowerFallWeb.wasm": "sha256-ajMcZN8Dnaz93bFv23nWRXn+LIIZwiY/n08C267W6eE=",
       "WindowsBase.wasm": "sha256-AFKeLE7GKVePbyXMsO/W5MFPVfSX//pUZniSPbcerVk="
     }
   },
