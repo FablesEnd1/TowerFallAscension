@@ -19,7 +19,13 @@
     </label>
     <button class="button" id="cached" hidden>Play with previously loaded files</button>
     <p id="status" role="status"></p>
-    <progress id="progress" max="1" value="0" hidden></progress>
+    <section id="loading" aria-live="polite" hidden>
+      <div class="loading-heading">
+        <span id="progress-label">Preparing game…</span>
+        <strong id="progress-percent">0%</strong>
+      </div>
+      <progress id="progress" max="1" value="0"></progress>
+    </section>
     <details>
       <summary>Controls</summary>
       <p>Keyboard: arrows to move and aim, C jump, X shoot, Shift dodge/catch, Enter pause. In menus, C confirms and X goes back.
