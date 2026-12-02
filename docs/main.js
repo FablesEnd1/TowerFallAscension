@@ -3,7 +3,6 @@ import { dotnet } from './_framework/dotnet.js';
 const GAME_ROOT = ''; // FNA's TitleContainer resolves Content/ against the app base directory (/)
 const SAVE_DIR = '/save';
 const CACHE_DB = 'towerfall-web-files';
-const GAME_ZIP_URL = 'https://github.com/FablesEnd1/TowerFallAscension/releases/download/V1.0/towerfall-web-files.zip';
 
 const $ = (id) => document.getElementById(id);
 const status = (msg, isError = false) => { $('status').textContent = msg; $('status').classList.toggle('error', isError); };
@@ -11,7 +10,7 @@ const status = (msg, isError = false) => { $('status').textContent = msg; $('sta
 // Only the parts of the install the game actually reads.
 const wanted = (rel) => rel === 'TowerFall.exe' || /^(Content|DarkWorldContent|Workshop)\//i.test(rel);
 
-// ---------- IndexedDB cache ----------
+// ---------- IndexedDB cache of the player's own files (so they don't re-pick every visit) ----------
 function openCache() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(CACHE_DB, 1);
@@ -72,7 +71,7 @@ setInterval(persistSaves, 5000);
 addEventListener('visibilitychange', () => { if (document.hidden) persistSaves(); });
 addEventListener('pagehide', persistSaves);
 
-status('Ready. Download the game files or choose a local TowerFall folder.');
+status('Ready. Choose your TowerFall folder to begin.');
 try { if ((await loadCachedFiles()).some(([rel]) => rel === 'TowerFall.exe')) $('cached').hidden = false; } catch { /* no cache yet */ }
 
 function mkdirp(path) {
@@ -100,7 +99,7 @@ async function writeToFS(entries) {
 }
 
 async function boot(entries) {
-  $('pick').disabled = true; $('cached').disabled = true; $('download').disabled = true;
+  $('pick').disabled = true; $('cached').disabled = true;
   await writeToFS(entries);
   status('Starting…');
   $('setup').hidden = true; $('game').hidden = false;
@@ -119,54 +118,7 @@ function fail(err) {
   console.error(err);
   $('game').hidden = true; $('setup').hidden = false;
   status('The game stopped with an error:\n' + err, true);
-  $('download').disabled = false;
-  $('pick').disabled = false;
-  $('cached').disabled = false;
 }
-
-// Download and unpack the release ZIP one file at a time.
-$('download').addEventListener('click', async () => {
-  const button = $('download');
-  button.disabled = true;
-  $('pick').disabled = true;
-  try {
-    status('Downloading TowerFall game files (about 283 MB)…');
-    const response = await fetch(GAME_ZIP_URL);
-    if (!response.ok) throw new Error(`Download failed: HTTP ${response.status}`);
-    const zipBlob = await response.blob();
-
-    status('Opening game archive…');
-    const { BlobReader, Uint8ArrayWriter, ZipReader } =
-      await import('https://cdn.jsdelivr.net/npm/@zip.js/zip.js@2.7.57/+esm');
-    const zipReader = new ZipReader(new BlobReader(zipBlob));
-    const zipEntries = await zipReader.getEntries();
-    const entries = [];
-
-    for (const entry of zipEntries) {
-      if (entry.directory || !wanted(entry.filename) || entry.filename.includes('..')) continue;
-      status(`Extracting ${entry.filename}…`);
-      const data = await entry.getData(new Uint8ArrayWriter());
-      entries.push([entry.filename, new File([data], entry.filename)]);
-    }
-    await zipReader.close();
-
-    if (!entries.some(([rel]) => rel.toLowerCase() === 'towerfall.exe')) {
-      throw new Error('The archive does not contain TowerFall.exe.');
-    }
-    if (!entries.some(([rel]) => /^Content\//i.test(rel))) {
-      throw new Error('The archive does not contain the Content folder.');
-    }
-
-    status('Saving game files in this browser for next time…');
-    await cacheFiles(entries);
-    await boot(entries);
-  } catch (error) {
-    console.error(error);
-    status('Could not download or prepare the game: ' + (error?.message || error), true);
-    button.disabled = false;
-    $('pick').disabled = false;
-  }
-});
 
 $('pick').addEventListener('change', async (ev) => {
   const files = [...ev.target.files];
