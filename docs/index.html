@@ -10,7 +10,7 @@
   <main id="setup">
     <h1>TowerFall Ascension <span>for the web</span></h1>
     <p>Play TowerFall Ascension in your browser. The game files are downloaded automatically from this project's release and saved in this browser for future visits.</p>
-    <button class="button" id="download" onclick="document.getElementById('status').textContent='Button click received. Starting the launcher…';">Download game files &amp; play</button>
+    <button class="button" id="download">Download game files &amp; play</button>
     <p class="fine">The download is about 283 MB. The first launch may take a little while while the game is prepared.</p>
     <p>Alternatively, you can choose a local TowerFall installation:</p>
     <label class="button" id="pick-label">
@@ -19,13 +19,7 @@
     </label>
     <button class="button" id="cached" hidden>Play with previously loaded files</button>
     <p id="status" role="status"></p>
-    <section id="loading" aria-live="polite" hidden>
-      <div class="loading-heading">
-        <span id="progress-label">Preparing game…</span>
-        <strong id="progress-percent">0%</strong>
-      </div>
-      <progress id="progress" max="1" value="0"></progress>
-    </section>
+    <progress id="progress" max="1" value="0" hidden></progress>
     <details>
       <summary>Controls</summary>
       <p>Keyboard: arrows to move and aim, C jump, X shoot, Shift dodge/catch, Enter pause. In menus, C confirms and X goes back.
