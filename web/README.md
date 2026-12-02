@@ -1,0 +1,42 @@
+# TowerFall Ascension — web loader
+
+Plays TowerFall Ascension in a desktop browser **using the player's own installed copy**.
+The site ships only open-source parts (FNA, SDL2, FNA3D, FAudio and the .NET WebAssembly runtime)
+plus a small loader. No game files are hosted.
+
+## How it works
+
+1. The player picks their TowerFall install folder (Windows/GOG/Steam XNA build; Dark World optional).
+2. `main.js` copies `TowerFall.exe`, `Content/`, `DarkWorldContent/` and `Workshop/` into the
+   in-memory file system. It also keeps a copy in the browser's IndexedDB, so later visits can skip the picker.
+3. `Patcher.cs` rewrites the game assembly **in memory** with Mono.Cecil:
+   - XNA 4.0 references → FNA
+   - SharpDX DirectInput and WinForms → no-op stubs (`src/Stubs`). Gamepads still work through FNA's
+     `GamePad`, which SDL maps to the browser Gamepad API.
+   - save directory → `/save`, an IndexedDB-backed folder (synced every 5 s and when the tab is hidden)
+4. FNA renders through FNA3D → WebGL 2 (shaders translated by MojoShader). Audio, including XACT music,
+   goes through FAudio → SDL → Web Audio. `requestAnimationFrame` drives `Game.Tick()`.
+
+Patches to upstream code (`patches/`):
+- **FNA**: `Game.RunWebBegin()` starts the game without a blocking loop, and `AudioEngine` shares
+  SoundEffect's FAudio device, because browsers allow SDL only one audio device.
+- **SDL 2.30.9**: removes two `EM_JS_DEPS` lines that conflict with .NET 8's Emscripten 3.1.34 export list.
+
+## Building
+
+Needs the .NET 8 SDK, cmake, make, git and python3 (Linux or macOS; on Windows use WSL).
+
+```sh
+./web/build.sh          # output: web/build/site
+cd web/build/site && python3 -m http.server 8080
+```
+
+The GitHub Actions workflow `.github/workflows/web.yml` runs the same script and publishes
+`web/build/site` to GitHub Pages.
+
+## Known limitations
+- Desktop browsers with WebGL 2 (Chrome, Edge, Firefox, Safari 15+). There are no touch controls.
+- The level editor's Open/Save dialogs do nothing (there are no WinForms file dialogs in the browser).
+- The first load copies ~300 MB into memory, so it can take a few seconds.
+- The game's loading step runs in one go (browsers give this runtime one thread), so the loading
+  screen briefly freezes.

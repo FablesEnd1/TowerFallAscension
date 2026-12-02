@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <!-- Set by build.sh; defaults match its layout. -->
+    <DepsDir Condition="'$(DepsDir)' == ''">$(MSBuildThisFileDirectory)../../build/deps</DepsDir>
+    <FNADir Condition="'$(FNADir)' == ''">$(DepsDir)/FNA</FNADir>
+    <NativeLinkDir Condition="'$(NativeLinkDir)' == ''">$(DepsDir)/link</NativeLinkDir>
+  </PropertyGroup>
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <RuntimeIdentifier>browser-wasm</RuntimeIdentifier>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- The game assembly is supplied by the player at runtime, so nothing can be trimmed. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WasmBuildNative>true</WasmBuildNative>
+    <WasmAllowUndefinedSymbols>true</WasmAllowUndefinedSymbols>
+    <EmccInitialHeapSize>536870912</EmccInitialHeapSize>
+    <EmccExtraLDFlags>-sFULL_ES3=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 -lidbfs.js</EmccExtraLDFlags>
+    <WasmEmitSymbolMap>false</WasmEmitSymbolMap>
+    <DebugType>none</DebugType>
+    <CompressionEnabled>false</CompressionEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(FNADir)/FNA.Core.csproj" />
+    <ProjectReference Include="../Stubs/TFWeb.Stubs.csproj" />
+    <PackageReference Include="Mono.Cecil" Version="0.11.6" />
+  </ItemGroup>
+  <ItemGroup>
+    <NativeFileReference Include="$(NativeLinkDir)/SDL2.a" />
+    <NativeFileReference Include="$(NativeLinkDir)/FNA3D.a" />
+    <NativeFileReference Include="$(NativeLinkDir)/mojoshader.a" />
+    <NativeFileReference Include="$(NativeLinkDir)/FAudio.a" />
+  </ItemGroup>
+</Project>

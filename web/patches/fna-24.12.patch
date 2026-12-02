@@ -1,0 +1,52 @@
+diff --git a/src/Audio/AudioEngine.cs b/src/Audio/AudioEngine.cs
+index 513c257..9aa73a4 100644
+--- a/src/Audio/AudioEngine.cs
++++ b/src/Audio/AudioEngine.cs
+@@ -175,6 +175,17 @@ namespace Microsoft.Xna.Framework.Audio
+ 				settings.pRendererID = Marshal.StringToHGlobalAuto(rendererId);
+ 			}
+ 
++			/* TowerFall Web: browsers (SDL/Emscripten) allow only one audio
++			 * device, so share SoundEffect's FAudio engine and mastering voice
++			 * instead of letting FACT open a second device.
++			 */
++			SoundEffect.FAudioContext sharedContext = SoundEffect.Device();
++			if (sharedContext != null)
++			{
++				settings.pXAudio2 = sharedContext.Handle;
++				settings.pMasteringVoice = sharedContext.MasterVoice;
++			}
++
+ 			// Init engine, finally
+ 			if (FAudio.FACTAudioEngine_Initialize(handle, ref settings) != 0)
+ 			{
+diff --git a/src/Game.cs b/src/Game.cs
+index 14021ec..59a280e 100644
+--- a/src/Game.cs
++++ b/src/Game.cs
+@@ -400,6 +400,25 @@ namespace Microsoft.Xna.Framework
+ 			Tick();
+ 		}
+ 
++		/* TowerFall Web: start the game without entering a blocking loop.
++		 * The browser host then calls Tick() once per requestAnimationFrame.
++		 */
++		public void RunWebBegin()
++		{
++			AssertNotDisposed();
++
++			if (!hasInitialized)
++			{
++				DoInitialize();
++				hasInitialized = true;
++			}
++
++			BeginRun();
++			BeforeLoop();
++
++			gameTimer = Stopwatch.StartNew();
++		}
++
+ 		public void Run()
+ 		{
+ 			AssertNotDisposed();
