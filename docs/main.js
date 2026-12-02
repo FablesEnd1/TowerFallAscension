@@ -224,7 +224,7 @@ async function downloadAndPlay() {
   } catch (error) {
     showFailure(error);
     if (error instanceof TypeError && /fetch/i.test(error.message)) {
-      status('The browser could not fetch the GitHub release asset. Try reloading the page; if this repeats, the GitHub download endpoint is blocking this browser request. Details: ' + (error?.message || String(error))', true);
+      status('The browser could not fetch the GitHub release asset. Try reloading the page; if this repeats, the GitHub download endpoint is blocking this browser request. Details: ' + (error?.message || String(error)), true);
     }
   }
 }
