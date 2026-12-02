@@ -1,5 +1,10 @@
 name: Build web loader
 
+# Checks that the web loader still builds. The site itself is served by GitHub Pages
+# from the prebuilt docs/ folder (Settings -> Pages -> Deploy from a branch).
+# To refresh docs/ after changing web/, download the "site" artifact from a run
+# (or run ./web/build.sh) and replace docs/ with it.
+
 on:
   push:
     branches: [main]
@@ -8,12 +13,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
   build:
@@ -25,15 +24,7 @@ jobs:
           dotnet-version: '8.0.x'
       - name: Build
         run: ./web/build.sh
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-artifact@v4
         with:
+          name: site
           path: web/build/site
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4

@@ -31,8 +31,9 @@ Needs the .NET 8 SDK, cmake, make, git and python3 (Linux or macOS; on Windows u
 cd web/build/site && python3 -m http.server 8080
 ```
 
-The GitHub Actions workflow `.github/workflows/web.yml` runs the same script and publishes
-`web/build/site` to GitHub Pages.
+The site is served from the prebuilt `docs/` folder (GitHub Pages → Deploy from a branch).
+After changing anything under `web/`, rebuild and replace `docs/` with `web/build/site`.
+The workflow `.github/workflows/web.yml` checks the build and uploads the result as a `site` artifact.
 
 ## Known limitations
 - Desktop browsers with WebGL 2 (Chrome, Edge, Firefox, Safari 15+). There are no touch controls.
