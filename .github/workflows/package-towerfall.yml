@@ -1,16 +1,16 @@
 
-name: Package TowerFall Web Files
+name: Package and Publish TowerFall Web Files
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "GitHub release tag containing the TowerFall installer"
+        description: "Release tag to download from and upload to"
         required: true
         default: "V1.0"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   package:
@@ -22,7 +22,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y innoextract zip
 
-      - name: Download TowerFall installer
+      - name: Download TowerFall installers
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag }}
@@ -32,48 +32,74 @@ jobs:
             --pattern "setup_towerfall_ascension_2.5.0.6.exe" \
             --dir .
 
-      - name: Extract game files
+          gh release download "$TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern "setup_towerfall_ascension_dark_world_2.4.0.5.exe" \
+            --dir .
+
+      - name: Extract installers
         run: |
-          mkdir extracted
+          mkdir -p extracted/main extracted/darkworld
+
           innoextract --extract \
-            --output-dir extracted \
+            --output-dir extracted/main \
             setup_towerfall_ascension_2.5.0.6.exe
 
-      - name: Package browser game files
+          innoextract --extract \
+            --output-dir extracted/darkworld \
+            setup_towerfall_ascension_dark_world_2.4.0.5.exe
+
+      - name: Build web files ZIP
         run: |
-          EXE=$(find extracted -type f -iname "TowerFall.exe" | head -n 1)
+          mkdir package
+
+          EXE=$(find extracted/main -type f -iname "TowerFall.exe" | head -n 1)
 
           if [ -z "$EXE" ]; then
-            echo "TowerFall.exe was not found in the installer."
+            echo "ERROR: TowerFall.exe was not found."
             exit 1
           fi
 
           GAME_DIR=$(dirname "$EXE")
-          mkdir package
 
           cp "$EXE" package/
 
-          if [ -d "$GAME_DIR/Content" ]; then
-            cp -r "$GAME_DIR/Content" package/
-          else
-            echo "Content folder not found."
+          CONTENT=$(find "$GAME_DIR" -type d -iname "Content" | head -n 1)
+
+          if [ -z "$CONTENT" ]; then
+            echo "ERROR: Content folder was not found."
             exit 1
           fi
 
-          if [ -d "$GAME_DIR/DarkWorldContent" ]; then
-            cp -r "$GAME_DIR/DarkWorldContent" package/
+          cp -r "$CONTENT" package/Content
+
+          DARK=$(find extracted/darkworld -type d -iname "DarkWorldContent" | head -n 1)
+
+          if [ -n "$DARK" ]; then
+            cp -r "$DARK" package/DarkWorldContent
           fi
 
-          if [ -d "$GAME_DIR/Workshop" ]; then
-            cp -r "$GAME_DIR/Workshop" package/
+          WORKSHOP=$(find "$GAME_DIR" -type d -iname "Workshop" | head -n 1)
+
+          if [ -n "$WORKSHOP" ]; then
+            cp -r "$WORKSHOP" package/Workshop
           fi
 
           cd package
-          zip -r ../towerfall-web-files.zip .
+          zip -r -q ../towerfall-web-files.zip .
 
-      - name: Save private package artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: towerfall-web-files
-          path: towerfall-web-files.zip
-          retention-days: 7
+      - name: Upload ZIP to GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release upload "$TAG" towerfall-web-files.zip \
+            --repo "${{ github.repository }}" \
+            --clobber
+
+      - name: Show download URL
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          echo "Download URL:"
+          echo "https://github.com/${{ github.repository }}/releases/download/$TAG/towerfall-web-files.zip"
