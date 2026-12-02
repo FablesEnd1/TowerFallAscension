@@ -1,7 +1,7 @@
 const GAME_ROOT = '';
 const SAVE_DIR = '/save';
 const CACHE_DB = 'towerfall-web-files';
-const GAME_ZIP_URL = 'https://github.com/FablesEnd1/TowerFallAscension/releases/download/V1.0/towerfall-web-files.zip';
+const GAME_ZIP_URL = 'https://api.github.com/repos/FablesEnd1/TowerFallAscension/releases/assets/823408411';
 
 const $ = (id) => document.getElementById(id);
 const status = (msg, isError = false) => {
@@ -166,7 +166,7 @@ async function downloadAndPlay() {
   try {
     status('Connecting to GitHub Releases…');
     showProgress('Downloading game archive…', null, 'Connecting to GitHub');
-    const response = await fetch(GAME_ZIP_URL, { mode: 'cors', cache: 'no-cache' });
+    const response = await fetch(GAME_ZIP_URL, { mode: 'cors', cache: 'no-cache', headers: { Accept: 'application/octet-stream' } });
     if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status} while downloading the ZIP.`);
     const total = Number(response.headers.get('content-length')) || 0;
     let received = 0;
@@ -224,8 +224,7 @@ async function downloadAndPlay() {
   } catch (error) {
     showFailure(error);
     if (error instanceof TypeError && /fetch/i.test(error.message)) {
-      status('The browser could not fetch the GitHub ZIP. This is usually a cross-origin (CORS) block. ' +
-        'Open the page console for details, or tell me the exact error shown here.', true);
+      status('The browser could not fetch the GitHub release asset. Try reloading the page; if this repeats, the GitHub download endpoint is blocking this browser request. Details: ' + (error?.message || String(error))', true);
     }
   }
 }
