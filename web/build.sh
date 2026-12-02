@@ -11,6 +11,9 @@ FNA_TAG="24.12"
 SDL_TAG="release-2.30.9"
 JOBS="$(nproc 2>/dev/null || echo 4)"
 mkdir -p "$DEPS"
+# web/global.json pins the .NET 8 SDK (its wasm toolchain is what this build targets).
+cd "$HERE"
+dotnet --version
 
 # ---- Emscripten from the .NET workload ------------------------------------------------------
 dotnet workload list | grep -q '^wasm-tools ' || dotnet workload install wasm-tools
