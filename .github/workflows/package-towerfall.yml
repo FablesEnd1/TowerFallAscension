@@ -1,0 +1,79 @@
+
+name: Package TowerFall Web Files
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "GitHub release tag containing the TowerFall installer"
+        required: true
+        default: "V1.0"
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install extraction tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y innoextract zip
+
+      - name: Download TowerFall installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          gh release download "$TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern "setup_towerfall_ascension_2.5.0.6.exe" \
+            --dir .
+
+      - name: Extract game files
+        run: |
+          mkdir extracted
+          innoextract --extract \
+            --output-dir extracted \
+            setup_towerfall_ascension_2.5.0.6.exe
+
+      - name: Package browser game files
+        run: |
+          EXE=$(find extracted -type f -iname "TowerFall.exe" | head -n 1)
+
+          if [ -z "$EXE" ]; then
+            echo "TowerFall.exe was not found in the installer."
+            exit 1
+          fi
+
+          GAME_DIR=$(dirname "$EXE")
+          mkdir package
+
+          cp "$EXE" package/
+
+          if [ -d "$GAME_DIR/Content" ]; then
+            cp -r "$GAME_DIR/Content" package/
+          else
+            echo "Content folder not found."
+            exit 1
+          fi
+
+          if [ -d "$GAME_DIR/DarkWorldContent" ]; then
+            cp -r "$GAME_DIR/DarkWorldContent" package/
+          fi
+
+          if [ -d "$GAME_DIR/Workshop" ]; then
+            cp -r "$GAME_DIR/Workshop" package/
+          fi
+
+          cd package
+          zip -r ../towerfall-web-files.zip .
+
+      - name: Save private package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: towerfall-web-files
+          path: towerfall-web-files.zip
+          retention-days: 7
