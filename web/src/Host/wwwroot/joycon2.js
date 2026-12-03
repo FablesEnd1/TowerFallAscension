@@ -191,6 +191,11 @@ async function setLed(p) {
 }
 
 const hooked = new WeakSet();
+function stageError(stage, e) {
+  const err = new Error(String((e && e.message) || e || 'unknown error'));
+  err.name = (e && e.name) || 'Error'; err.stage = stage; err.cause = e;
+  return err;
+}
 function setName(p) {
   const known = { L: 'Joy-Con 2 (L)', R: 'Joy-Con 2 (R)', Pro: 'Pro Controller 2' };
   p.name = (p.lockedKind && known[p.kind]) || p.device.name || 'Joy-Con 2';
@@ -198,8 +203,21 @@ function setName(p) {
 
 async function setup(p) {
   p.status = 'connecting…'; changed();
-  const server = await p.device.gatt.connect();
-  const svc = await server.getPrimaryService(SERVICE);
+  // Chrome's first GATT connect often fails with "Unknown error"/NetworkError; retry, spaced out
+  // (the controller refuses rapid retries for a while).
+  let server = null, lastError = null;
+  for (let attempt = 1; attempt <= 4 && !server; attempt++) {
+    try {
+      server = await p.device.gatt.connect();
+    } catch (e) {
+      lastError = e;
+      if (DEBUG) console.warn(`[joycon] connect attempt ${attempt} failed`, e);
+      if (attempt < 4) { p.status = `connecting… (try ${attempt + 1} of 4)`; changed(); await sleep(1200 * attempt); }
+    }
+  }
+  if (!server) throw stageError('connect', lastError);
+  let svc;
+  try { svc = await server.getPrimaryService(SERVICE); } catch (e) { throw stageError('service', e); }
   try { p.cmd = await svc.getCharacteristic(COMMAND); } catch { p.cmd = null; }
 
   // Prefer the per-model input report; fall back to the common one. If the controller didn't say
@@ -221,7 +239,7 @@ async function setup(p) {
   p.channels = channels;
   setName(p);
 
-  let subscribed = 0, lastError = null;
+  let subscribed = 0; lastError = null;
   for (const c of channels) {
     if (!hooked.has(c.ch)) {
       hooked.add(c.ch);
@@ -231,7 +249,7 @@ async function setup(p) {
       try { await c.ch.startNotifications(); subscribed++; break; } catch (e) { lastError = e; if (attempt >= 3) break; await sleep(250 * attempt); }
     }
   }
-  if (!subscribed) throw lastError || new Error('the controller would not send input');
+  if (!subscribed) throw stageError('notify', lastError || new Error('the controller would not send input'));
 
   if (p.layout === 'common') {
     // Some controllers only send real button data on this report after a read like this one.

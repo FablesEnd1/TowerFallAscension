@@ -334,6 +334,14 @@ document.addEventListener('click', async (ev) => {
       if (e && e.name === 'NotFoundError') jcMessage = ''; // closed the chooser
       else if (/permissions? policy|disallowed/i.test(msg) || (inFrame && e && e.name === 'SecurityError'))
         jcMessage = 'Bluetooth is blocked because the game is inside another page\'s frame. Use "Open the game in its own tab".';
+      else if (e && e.stage === 'connect')
+        jcMessage = `Could not connect (${msg}). The Bluetooth link to the controller failed. Try this:\n` +
+          '1. If it is paired in your computer\'s Bluetooth settings, remove ("forget") it there.\n' +
+          '2. Keep any Switch / Switch 2 it is paired with switched off, or out of range.\n' +
+          '3. Hold the sync button until the lights run, then click Connect within a few seconds.\n' +
+          '4. Still failing? Wait a minute (the controller blocks quick retries), then reload the page and try again.';
+      else if (e && e.stage === 'service')
+        jcMessage = `Connected, but this doesn't look like a Switch 2 controller (${msg}). Only Switch 2 Joy-Cons and the Pro Controller 2 are supported; original Switch Joy-Cons connect as normal gamepads through your computer's Bluetooth settings.`;
       else jcMessage = `Could not connect: ${msg}`;
     }
     renderJoyCon();
