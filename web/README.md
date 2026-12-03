@@ -42,6 +42,13 @@ The site is served from the prebuilt `docs/` folder (GitHub Pages → Deploy fro
 After changing anything under `web/`, rebuild and replace `docs/` with `web/build/site`.
 The workflow `.github/workflows/web.yml` checks the build and uploads the result as a `site` artifact.
 
+## Embedding in another site
+In an iframe on a different site, browsers partition (or block) the page's storage. The loader then
+shows a "Keep my files here" button that uses the Storage Access API to get the game's normal storage,
+so files and saves are shared with the directly opened site. Give the iframe
+`allow="fullscreen; gamepad; bluetooth; storage-access"`. Browsers usually grant storage access only
+for a site the player has used directly at least once.
+
 ## Known limitations
 - Desktop browsers with WebGL 2 (Chrome, Edge, Firefox, Safari 15+). There are no touch controls.
 - The level editor's Open/Save dialogs do nothing (there are no WinForms file dialogs in the browser).

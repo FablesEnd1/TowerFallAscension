@@ -94,9 +94,57 @@ await runtime.runMain(getConfig().mainAssemblyName, []);
 window.__tfEngineStarted = true;
 progress(null);
 
+// ---------- Storage when embedded in another site ----------
+// In a frame on a different site, browsers give this page separate ("partitioned") storage, or none
+// at all (third-party cookies off, incognito, Safari, Brave). With the Storage Access API the player
+// can let it use its normal storage, the same as when the game is opened directly. Once allowed,
+// the browser remembers, and this runs without a click on later visits.
+const inThirdPartyFrame = (() => {
+  if (window.top === window.self) return false;
+  try { return window.top.location.origin !== location.origin; } catch { return true; }
+})();
+let idb = null;
+try { idb = window.indexedDB || null; } catch { idb = null; } // can throw when storage is blocked
+let storageAccess = 'n/a';      // n/a | granted | prompt | unsupported
+if (inThirdPartyFrame) {
+  storageAccess = document.requestStorageAccess ? 'prompt' : 'unsupported';
+  if (document.requestStorageAccess) {
+    let state = null;
+    try { state = (await navigator.permissions.query({ name: 'storage-access' })).state; } catch { /* unknown */ }
+    let has = false;
+    try { has = await document.hasStorageAccess(); } catch { /* ignore */ }
+    if (state === 'granted' || has) {
+      try {
+        // Chrome: a handle to the unpartitioned IndexedDB. Firefox ignores the argument and simply
+        // unpartitions the page's storage.
+        const handle = await document.requestStorageAccess({ indexedDB: true });
+        if (handle && handle.indexedDB) idb = handle.indexedDB;
+        else { try { idb = window.indexedDB; } catch { /* still blocked */ } }
+        storageAccess = 'granted';
+      } catch (e) { console.warn('storage access not available without a click', e); }
+    }
+  }
+}
+async function idbUsable(factory) {
+  if (!factory) return false;
+  try {
+    await new Promise((res, rej) => {
+      const r = factory.open('tf-probe');
+      r.onsuccess = () => { r.result.close(); res(); };
+      r.onerror = () => rej(r.error);
+      r.onblocked = () => res();
+    });
+    return true;
+  } catch { return false; }
+}
+const storageWorks = await idbUsable(idb);
+if (!storageWorks) idb = null;
+
 // Persisted saves (IndexedDB-backed folder).
-let savesOk = true;
+let savesOk = !!idb;
 try {
+  if (!idb) throw new Error('storage is blocked in this browser/frame');
+  FS.filesystems.IDBFS.indexedDB = () => idb; // use the same storage as the file cache
   FS.mkdir(SAVE_DIR);
   FS.mount(FS.filesystems.IDBFS, {}, SAVE_DIR);
   await new Promise((res, rej) => FS.syncfs(true, (err) => (err ? rej(err) : res())));
@@ -121,7 +169,8 @@ setPickerEnabled(true);
 // ---------- IndexedDB cache of the player's own files (so they don't re-pick every visit) ----------
 function openCache() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(CACHE_DB, 1);
+    if (!idb) { reject(new Error('storage is blocked in this browser/frame')); return; }
+    const req = idb.open(CACHE_DB, 1);
     req.onupgradeneeded = () => req.result.createObjectStore('files');
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -154,6 +203,36 @@ let cachedEntries = [];
 try { cachedEntries = await loadCachedFiles(); } catch { /* no cache yet */ }
 const hasCache = cachedEntries.some(([rel]) => rel === 'TowerFall.exe');
 if (hasCache) $('cached').hidden = false;
+
+// Explain (and offer to fix) storage problems in an embedded frame.
+function renderStorageNote(extra = '') {
+  const el = $('storage-note');
+  if (!inThirdPartyFrame || storageAccess === 'granted') { el.hidden = true; return; }
+  const own = `<a class="button secondary" href="${location.href.split('#')[0]}" target="_blank" rel="noopener">Open the game in its own tab</a>`;
+  el.hidden = false;
+  el.innerHTML = storageAccess === 'prompt'
+    ? `<h2>Saving in this embedded page</h2>
+       <p>${storageWorks ? 'This page is embedded in another site, so your browser keeps its files separate and may not keep them.'
+                         : 'This page is embedded in another site, and your browser blocks it from saving anything here.'}
+          Allow it to use the game's normal storage, and your game files and progress will be kept (the same ones as when you open the game directly).</p>
+       <button class="button" id="allow-storage">Keep my files here</button>${own}
+       <p class="jc-msg">${extra}</p>`
+    : `<h2>Saving in this embedded page</h2>
+       <p>${storageWorks ? 'This page is embedded in another site, so your browser keeps its files separate and may clear them.'
+                         : 'This page is embedded in another site, and your browser blocks it from saving anything here.'}
+          This browser can't be asked to allow it. To keep your files and progress, play in the game's own tab.</p>${own}`;
+}
+renderStorageNote();
+document.addEventListener('click', async (ev) => {
+  if (ev.target.id !== 'allow-storage') return;
+  try {
+    await document.requestStorageAccess({ indexedDB: true });
+    location.reload(); // start again with the normal storage (no click needed from now on)
+  } catch (e) {
+    renderStorageNote('Your browser didn\'t allow it. Browsers usually only allow this for a site you have used directly: ' +
+      'click "Open the game in its own tab", load your TowerFall folder there once, then come back here and click "Keep my files here" again.');
+  }
+});
 
 // ---------- 3. Game files ----------
 // Only the parts of the install the game actually reads.
@@ -280,7 +359,14 @@ $('pick').addEventListener('change', async (ev) => {
     .map((f) => [f.webkitRelativePath.slice(prefix.length), f])
     .filter(([rel]) => wanted(rel));
   step('files', 'active', 'remembering files in this browser for next time…');
-  try { await cacheFiles(entries); } catch (e) { console.warn('could not cache files', e); }
+  try {
+    await cacheFiles(entries);
+    try { await navigator.storage?.persist?.(); } catch { /* optional */ }
+  } catch (e) {
+    console.warn('could not cache files', e);
+    status(`Your files couldn't be saved for next time (${(e && e.message) || e}). The game will still start now.`, true);
+    await new Promise((r) => setTimeout(r, 2500));
+  }
   boot(entries);
 });
 
