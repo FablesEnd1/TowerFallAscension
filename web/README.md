@@ -43,11 +43,16 @@ After changing anything under `web/`, rebuild and replace `docs/` with `web/buil
 The workflow `.github/workflows/web.yml` checks the build and uploads the result as a `site` artifact.
 
 ## Embedding in another site
-In an iframe on a different site, browsers partition (or block) the page's storage. The loader then
-shows a "Keep my files here" button that uses the Storage Access API to get the game's normal storage,
-so files and saves are shared with the directly opened site. Give the iframe
-`allow="fullscreen; gamepad; bluetooth; storage-access"`. Browsers usually grant storage access only
-for a site the player has used directly at least once.
+In an iframe on a different site, browsers partition or block the page's storage, so game files and
+saves can't be kept inside the frame. Add the storage relay to the page that holds the iframe:
+
+```html
+<script src="https://fablesend1.github.io/TowerFallAscension/tf-storage-relay.js"></script>
+```
+
+The game finds it with `postMessage` and keeps its files and saves in that page's (first-party)
+storage instead. `towerfall-inabox.html` already includes it. Give the iframe
+`allow="fullscreen; gamepad; bluetooth"` for Joy-Cons.
 
 ## Known limitations
 - Desktop browsers with WebGL 2 (Chrome, Edge, Firefox, Safari 15+). There are no touch controls.

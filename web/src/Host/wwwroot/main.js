@@ -140,33 +140,117 @@ async function idbUsable(factory) {
 const storageWorks = await idbUsable(idb);
 if (!storageWorks) idb = null;
 
-// Persisted saves (IndexedDB-backed folder).
-let savesOk = !!idb;
-try {
-  if (!idb) throw new Error('storage is blocked in this browser/frame');
-  FS.filesystems.IDBFS.indexedDB = () => idb; // use the same storage as the file cache
-  FS.mkdir(SAVE_DIR);
-  FS.mount(FS.filesystems.IDBFS, {}, SAVE_DIR);
-  await new Promise((res, rej) => FS.syncfs(true, (err) => (err ? rej(err) : res())));
-} catch (e) {
-  savesOk = false;
-  console.warn('Saves will not persist:', e);
+// ---------- Host-page storage (tf-storage-relay.js) ----------
+// Inside a frame, the page around the game (the site in the address bar) has normal storage that
+// browsers don't block. If that page runs tf-storage-relay.js, keep game files and saves there.
+async function findRelay() {
+  if (window.top === window.self) return null;
+  const targets = [];
+  try { targets.push(window.top); } catch { /* ignore */ }
+  for (let w = window.parent; w && !targets.includes(w); w = w.parent) { targets.push(w); if (w === window.top) break; }
+  const id = Math.random().toString(36).slice(2);
+  const replies = new Map();
+  const onMsg = (ev) => {
+    const m = ev.data;
+    if (m && m.tfStorage === 1 && m.id === id && m.result && m.result.pong) replies.set(ev.source, ev.origin);
+  };
+  addEventListener('message', onMsg);
+  for (const t of targets) { try { t.postMessage({ tfStorage: 1, id, op: 'ping' }, '*'); } catch { /* ignore */ } }
+  await new Promise((r) => setTimeout(r, 1000));
+  removeEventListener('message', onMsg);
+  for (const t of targets) if (replies.has(t)) return { win: t, origin: replies.get(t) }; // the top page first
+  return null;
 }
-let saving = false;
-const persistSaves = () => {
-  if (!savesOk || saving) return; saving = true;
-  FS.syncfs(false, (err) => { saving = false; if (err) console.warn('save sync failed', err); });
-};
+const relay = await findRelay();
+function relayCall(op, data, timeoutMs = 300000) {
+  return new Promise((resolve, reject) => {
+    const id = Math.random().toString(36).slice(2);
+    const onMsg = (ev) => {
+      const m = ev.data;
+      if (ev.source !== relay.win || !m || m.tfStorage !== 1 || m.id !== id) return;
+      removeEventListener('message', onMsg); clearTimeout(timer);
+      if (m.error) reject(new Error(m.error)); else resolve(m.result);
+    };
+    const timer = setTimeout(() => { removeEventListener('message', onMsg); reject(new Error('the page around the game stopped answering')); }, timeoutMs);
+    addEventListener('message', onMsg);
+    relay.win.postMessage({ tfStorage: 1, id, op, data }, relay.origin);
+  });
+}
+const storageMode = relay ? 'host' : (idb ? 'local' : 'none');
+console.log('Storage:', storageMode);
+
+function mkdirp(path) {
+  let cur = '';
+  for (const part of path.split('/').filter(Boolean)) {
+    cur += '/' + part;
+    try { FS.mkdir(cur); } catch { /* exists */ }
+  }
+}
+
+// Persisted saves.
+let savesOk = storageMode !== 'none';
+let persistSaves = () => {};
+if (storageMode === 'host') {
+  // The save folder lives in memory; copy it to the host page whenever it changes.
+  const listSaves = (dir = SAVE_DIR, out = []) => {
+    for (const name of FS.readdir(dir)) {
+      if (name === '.' || name === '..') continue;
+      const path = `${dir}/${name}`;
+      const st = FS.stat(path);
+      if (FS.isDir(st.mode)) listSaves(path, out);
+      else out.push({ rel: path.slice(SAVE_DIR.length + 1), path, sig: `${st.size}:${+st.mtime}` });
+    }
+    return out;
+  };
+  let lastSig = '', sending = false;
+  try {
+    mkdirp(SAVE_DIR);
+    for (const [rel, data] of await relayCall('getSaves', null, 30000)) {
+      const dest = `${SAVE_DIR}/${rel}`;
+      mkdirp(dest.substring(0, dest.lastIndexOf('/')));
+      FS.writeFile(dest, data instanceof Uint8Array ? data : new Uint8Array(data));
+    }
+    lastSig = listSaves().map((f) => f.rel + '=' + f.sig).join('|');
+  } catch (e) { console.warn('could not load saves from the host page', e); }
+  persistSaves = () => {
+    if (sending) return;
+    let files;
+    try { files = listSaves(); } catch { return; }
+    const sig = files.map((f) => f.rel + '=' + f.sig).join('|');
+    if (sig === lastSig) return;
+    sending = true;
+    const entries = files.map((f) => [f.rel, FS.readFile(f.path)]);
+    relayCall('putSaves', entries, 30000)
+      .then(() => { lastSig = sig; }, (e) => console.warn('save sync failed', e))
+      .finally(() => { sending = false; });
+  };
+} else if (storageMode === 'local') {
+  try {
+    FS.filesystems.IDBFS.indexedDB = () => idb; // use the same storage as the file cache
+    FS.mkdir(SAVE_DIR);
+    FS.mount(FS.filesystems.IDBFS, {}, SAVE_DIR);
+    await new Promise((res, rej) => FS.syncfs(true, (err) => (err ? rej(err) : res())));
+    let saving = false;
+    persistSaves = () => {
+      if (saving) return; saving = true;
+      FS.syncfs(false, (err) => { saving = false; if (err) console.warn('save sync failed', err); });
+    };
+  } catch (e) {
+    savesOk = false;
+    console.warn('Saves will not persist:', e);
+  }
+}
+if (!savesOk) mkdirp(SAVE_DIR);
 setInterval(persistSaves, 5000);
 addEventListener('visibilitychange', () => { if (document.hidden) persistSaves(); });
-addEventListener('pagehide', persistSaves);
+addEventListener('pagehide', () => persistSaves());
 
 step('engine', 'done', savesOk ? 'ready' : 'ready (saves won\'t be kept in this browser)');
 step('files', 'active', 'waiting for you to choose the folder');
 status('Ready! Choose your TowerFall folder to begin.');
 setPickerEnabled(true);
 
-// ---------- IndexedDB cache of the player's own files (so they don't re-pick every visit) ----------
+// ---------- Cache of the player's own files (so they don't re-pick every visit) ----------
 function openCache() {
   return new Promise((resolve, reject) => {
     if (!idb) { reject(new Error('storage is blocked in this browser/frame')); return; }
@@ -177,6 +261,7 @@ function openCache() {
   });
 }
 async function cacheFiles(entries) {
+  if (storageMode === 'host') return relayCall('putFiles', entries);
   const db = await openCache();
   await new Promise((resolve, reject) => {
     const tx = db.transaction('files', 'readwrite');
@@ -188,6 +273,7 @@ async function cacheFiles(entries) {
   db.close();
 }
 async function loadCachedFiles() {
+  if (storageMode === 'host') return relayCall('getFiles');
   const db = await openCache();
   const out = await new Promise((resolve, reject) => {
     const tx = db.transaction('files', 'readonly');
@@ -204,47 +290,20 @@ try { cachedEntries = await loadCachedFiles(); } catch { /* no cache yet */ }
 const hasCache = cachedEntries.some(([rel]) => rel === 'TowerFall.exe');
 if (hasCache) $('cached').hidden = false;
 
-// Explain (and offer to fix) storage problems in an embedded frame.
-function renderStorageNote(extra = '') {
+// In a frame whose storage is blocked or separate, and no relay on the page around it: say what fixes it.
+if (inThirdPartyFrame && storageMode !== 'host' && storageAccess !== 'granted') {
   const el = $('storage-note');
-  if (!inThirdPartyFrame || storageAccess === 'granted') { el.hidden = true; return; }
-  const own = `<a class="button secondary" href="${location.href.split('#')[0]}" target="_blank" rel="noopener">Open the game in its own tab</a>`;
   el.hidden = false;
-  el.innerHTML = storageAccess === 'prompt'
-    ? `<h2>Saving in this embedded page</h2>
-       <p>${storageWorks ? 'This page is embedded in another site, so your browser keeps its files separate and may not keep them.'
-                         : 'This page is embedded in another site, and your browser blocks it from saving anything here.'}
-          Allow it to use the game's normal storage, and your game files and progress will be kept (the same ones as when you open the game directly).</p>
-       <button class="button" id="allow-storage">Keep my files here</button>${own}
-       <p class="jc-msg">${extra}</p>`
-    : `<h2>Saving in this embedded page</h2>
-       <p>${storageWorks ? 'This page is embedded in another site, so your browser keeps its files separate and may clear them.'
-                         : 'This page is embedded in another site, and your browser blocks it from saving anything here.'}
-          This browser can't be asked to allow it. To keep your files and progress, play in the game's own tab.</p>${own}`;
+  el.innerHTML = `<h2>Saving inside this frame</h2>
+    <p>${storageMode === 'none' ? 'Your browser blocks this frame from saving, so your game files and progress can\'t be kept.'
+                                : 'Your browser keeps this frame\'s files separately and may clear them.'}
+       To fix it, the page that shows the game needs this line (anywhere in its HTML):</p>
+    <pre>&lt;script src="${new URL('tf-storage-relay.js', location.href).href}"&gt;&lt;/script&gt;</pre>`;
 }
-renderStorageNote();
-document.addEventListener('click', async (ev) => {
-  if (ev.target.id !== 'allow-storage') return;
-  try {
-    await document.requestStorageAccess({ indexedDB: true });
-    location.reload(); // start again with the normal storage (no click needed from now on)
-  } catch (e) {
-    renderStorageNote('Your browser didn\'t allow it. Browsers usually only allow this for a site you have used directly: ' +
-      'click "Open the game in its own tab", load your TowerFall folder there once, then come back here and click "Keep my files here" again.');
-  }
-});
 
 // ---------- 3. Game files ----------
 // Only the parts of the install the game actually reads.
 const wanted = (rel) => rel === 'TowerFall.exe' || /^(Content|DarkWorldContent|Workshop)\//i.test(rel);
-
-function mkdirp(path) {
-  let cur = '';
-  for (const part of path.split('/').filter(Boolean)) {
-    cur += '/' + part;
-    try { FS.mkdir(cur); } catch { /* exists */ }
-  }
-}
 
 async function writeToFS(entries) {
   const total = entries.reduce((n, [, f]) => n + f.size, 0);
@@ -383,18 +442,18 @@ $('fullscreen').addEventListener('click', () => $('game').requestFullscreen?.())
 let jcMessage = '';
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Inside a frame that doesn't allow Bluetooth (e.g. an embed without allow="bluetooth"), the browser
-// refuses requestDevice. Offer to open the game in its own tab instead.
+// refuses requestDevice; say what the embedding page needs to change.
 const inFrame = window.top !== window.self;
 const policyAllowsBluetooth = () => {
   const fp = document.permissionsPolicy || document.featurePolicy;
   try { return !fp || !fp.features().includes('bluetooth') || fp.allowsFeature('bluetooth'); } catch { return true; }
 };
-const openOwnTab = `<a class="button" href="${location.href.split('#')[0]}" target="_blank" rel="noopener">Open the game in its own tab</a>`;
 function renderJoyCon() {
   const items = joycon.list();
   const html = joycon.supported && !policyAllowsBluetooth()
-    ? `<p class="fine">This page is shown inside another site's frame, which doesn't allow Bluetooth, so Joy-Cons can't connect here.
-       Open the game in its own tab to connect them (your saved files and progress come with it).</p>${openOwnTab}`
+    ? `<p class="fine">The page around the game doesn't allow Bluetooth, so Joy-Cons can't connect yet.
+       Its <code>&lt;iframe&gt;</code> needs <code>bluetooth</code> in its <code>allow</code> list, e.g.
+       <code>allow="fullscreen; gamepad; bluetooth"</code>.</p>`
     : !joycon.supported
     ? `<p class="fine">Connecting a Joy-Con 2 needs Web Bluetooth: use Chrome or Edge on ChromeOS, Windows, macOS or Android.
        (On Linux, turn on chrome://flags/#enable-experimental-web-platform-features.)</p>`
@@ -403,7 +462,7 @@ function renderJoyCon() {
          <span class="jc-status${p.status === 'connected' ? ' ok' : ''}">${esc(p.status)}${p.battery != null ? ` · battery ${Math.round(p.battery / 9 * 100)}%` : ''}</span>
          <button data-uid="${p.uid}" class="jc-remove">Disconnect</button></li>`).join('')}</ul>
        <label><input type="checkbox" class="jc-pair" ${joycon.pair ? 'checked' : ''}> Use a left + right Joy-Con together as one controller</label>
-       <p class="jc-msg">${esc(jcMessage)}</p>${jcMessage && inFrame ? openOwnTab : ''}
+       <p class="jc-msg">${esc(jcMessage)}</p>
        <p class="fine">Hold the small sync button on the Joy-Con until its lights run, then click Connect and pick it.
          Connect one at a time. On its own, each Joy-Con is one player, held sideways. Don't pair it in your computer's Bluetooth settings first.</p>`;
   document.querySelectorAll('.jc-ui').forEach((el) => { el.innerHTML = html; });
@@ -419,7 +478,7 @@ document.addEventListener('click', async (ev) => {
       const msg = String((e && e.message) || e);
       if (e && e.name === 'NotFoundError') jcMessage = ''; // closed the chooser
       else if (/permissions? policy|disallowed/i.test(msg) || (inFrame && e && e.name === 'SecurityError'))
-        jcMessage = 'Bluetooth is blocked because the game is inside another page\'s frame. Use "Open the game in its own tab".';
+        jcMessage = 'Bluetooth is blocked by the page around the game: its <iframe> needs allow="bluetooth".';
       else if (e && e.stage === 'connect')
         jcMessage = `Could not connect (${msg}). The Bluetooth link to the controller failed. Try this:\n` +
           '1. If it is paired in your computer\'s Bluetooth settings, remove ("forget") it there.\n' +

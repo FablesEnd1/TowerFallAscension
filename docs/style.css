@@ -61,3 +61,4 @@ details { margin-top: 24px; color: var(--muted); }
 #jc-toggle:hover, #jc-toggle.open { opacity: 1; }
 #jc-popover { position: fixed; right: 12px; bottom: 56px; width: min(380px, calc(100vw - 24px)); background: var(--panel);
   border: 1px solid #2c2639; border-radius: 10px; padding: 12px 14px; color: var(--fg); font-size: 14px; box-shadow: 0 8px 30px #000a; }
+#storage-note pre { background:#26222f; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; }
