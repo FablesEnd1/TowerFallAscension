@@ -126,6 +126,26 @@ if (realGetGamepads) {
       if (added) queue('gamepadconnected', slot.snap);
     }
 
+    // Controllers this page reads itself (Joy-Con 2 over Web Bluetooth, see joycon2.js).
+    let virtual = [];
+    try { virtual = (globalThis.__tfVirtualPads && globalThis.__tfVirtualPads()) || []; } catch { virtual = []; }
+    for (const vp of virtual) {
+      let s = slots.findIndex((x, i) => x && !seen[i] && x.realIndex === vp.key);
+      let added = false;
+      if (s < 0) {
+        s = slots.findIndex((x) => !x);
+        if (s < 0) continue;
+        slots[s] = { id: vp.id };
+        added = true;
+      }
+      const slot = slots[s];
+      seen[s] = true;
+      slot.realIndex = vp.key;
+      slot.lostAt = null;
+      try { slot.snap = snapshot({ id: vp.id, mapping: 'standard', axes: vp.axes, buttons: vp.buttons }, s, now); } catch { continue; }
+      if (added) queue('gamepadconnected', slot.snap);
+    }
+
     for (let s = 0; s < SLOTS; s++) {
       const slot = slots[s];
       if (!slot || seen[s]) continue;

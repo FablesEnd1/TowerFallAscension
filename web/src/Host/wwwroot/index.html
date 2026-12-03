@@ -36,6 +36,10 @@
       <input type="file" id="pick" webkitdirectory directory multiple hidden disabled>
     </label>
     <button class="button secondary" id="cached" hidden>Play with previously loaded files</button>
+    <section class="panel jc-panel" aria-label="Joy-Con 2">
+      <h2>Switch 2 Joy-Con &amp; Pro Controller 2</h2>
+      <div class="jc-ui"></div>
+    </section>
     <details>
       <summary>Controls</summary>
       <p>Keyboard: arrows to move and aim, C jump, X shoot, Shift dodge/catch, Enter pause. In menus, C confirms and X goes back.
@@ -49,6 +53,8 @@
   <div id="game" hidden>
     <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
     <div id="hud"><span id="hud-dot"></span><span id="hud-text">Starting…</span></div>
+    <button id="jc-toggle" title="Connect a Switch 2 Joy-Con or Pro Controller 2">Joy-Con</button>
+    <div id="jc-popover" class="jc-panel" hidden><div class="jc-ui"></div></div>
     <button id="fullscreen" title="Fullscreen">⛶</button>
   </div>
   <script>

@@ -44,3 +44,20 @@ details { margin-top: 24px; color: var(--muted); }
 #hud.bad #hud-dot { background: var(--accent); }
 #fullscreen { position: fixed; right: 12px; bottom: 12px; background: #0008; color:#fff; border:0; border-radius:6px; font-size: 20px; padding: 4px 10px; cursor:pointer; opacity:.4; }
 #fullscreen:hover { opacity: 1; }
+
+/* Joy-Con 2 */
+.jc-list { list-style: none; margin: 8px 0; padding: 0; }
+.jc-list li { display: flex; gap: 10px; align-items: center; padding: 4px 0; flex-wrap: wrap; }
+.jc-list .jc-name { font-weight: 600; }
+.jc-list .jc-status { color: var(--muted); font-size: .9rem; }
+.jc-list .jc-status.ok { color: var(--ok); }
+.jc-list button { margin-left: auto; background: #3a3448; color: var(--fg); border: 0; border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+.jc-ui .button { margin: 4px 8px 4px 0; padding: 8px 16px; font-size: .95rem; }
+.jc-ui label { display: block; margin: 6px 0; font-size: .9rem; }
+.jc-ui .fine { margin: 6px 0 0; }
+.jc-msg { color: var(--bad); font-size: .9rem; white-space: pre-wrap; margin: 6px 0 0; }
+.jc-msg:empty { display: none; }
+#jc-toggle { position: fixed; right: 64px; bottom: 12px; background: #0008; color:#fff; border:0; border-radius:6px; font: 600 13px system-ui, sans-serif; padding: 8px 10px; cursor:pointer; opacity:.4; }
+#jc-toggle:hover, #jc-toggle.open { opacity: 1; }
+#jc-popover { position: fixed; right: 12px; bottom: 56px; width: min(380px, calc(100vw - 24px)); background: var(--panel);
+  border: 1px solid #2c2639; border-radius: 10px; padding: 12px 14px; color: var(--fg); font-size: 14px; box-shadow: 0 8px 30px #000a; }

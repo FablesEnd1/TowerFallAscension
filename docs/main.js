@@ -1,4 +1,5 @@
 import './gamepads.js'; // must run before the engine loads: makes Bluetooth/odd controllers safe
+import { joycon, connectJoyCon, disconnectJoyCon } from './joycon2.js';
 
 const GAME_ROOT = ''; // FNA's TitleContainer resolves Content/ against the app base directory (/)
 const SAVE_DIR = '/save';
@@ -291,6 +292,48 @@ $('cached').addEventListener('click', async () => {
 });
 
 $('fullscreen').addEventListener('click', () => $('game').requestFullscreen?.());
+
+// ---------- Switch 2 Joy-Con / Pro Controller 2 (Web Bluetooth) ----------
+let jcMessage = '';
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function renderJoyCon() {
+  const items = joycon.list();
+  const html = !joycon.supported
+    ? `<p class="fine">Connecting a Joy-Con 2 needs Web Bluetooth: use Chrome or Edge on ChromeOS, Windows, macOS or Android.
+       (On Linux, turn on chrome://flags/#enable-experimental-web-platform-features.)</p>`
+    : `<button class="button jc-connect">Connect a Joy-Con 2…</button>
+       <ul class="jc-list">${items.map((p) => `<li><span class="jc-name">${esc(p.name)}</span>
+         <span class="jc-status${p.status === 'connected' ? ' ok' : ''}">${esc(p.status)}${p.battery != null ? ` · battery ${Math.round(p.battery / 9 * 100)}%` : ''}</span>
+         <button data-uid="${p.uid}" class="jc-remove">Disconnect</button></li>`).join('')}</ul>
+       <label><input type="checkbox" class="jc-pair" ${joycon.pair ? 'checked' : ''}> Use a left + right Joy-Con together as one controller</label>
+       <p class="jc-msg">${esc(jcMessage)}</p>
+       <p class="fine">Hold the small sync button on the Joy-Con until its lights run, then click Connect and pick it.
+         Connect one at a time. On its own, each Joy-Con is one player, held sideways. Don't pair it in your computer's Bluetooth settings first.</p>`;
+  document.querySelectorAll('.jc-ui').forEach((el) => { el.innerHTML = html; });
+}
+document.addEventListener('click', async (ev) => {
+  const t = ev.target;
+  if (t.closest?.('.jc-connect')) {
+    jcMessage = ''; renderJoyCon();
+    try {
+      const p = await connectJoyCon();
+      if (!$('game').hidden) showHud(`${p.name} connected`);
+    } catch (e) {
+      if (e && e.name === 'NotFoundError') jcMessage = ''; // closed the chooser
+      else jcMessage = `Could not connect: ${(e && e.message) || e}`;
+    }
+    renderJoyCon();
+    canvas.focus();
+  } else if (t.classList?.contains('jc-remove')) {
+    disconnectJoyCon(Number(t.dataset.uid));
+  } else if (t.id === 'jc-toggle') {
+    $('jc-popover').hidden = !$('jc-popover').hidden;
+    t.classList.toggle('open', !$('jc-popover').hidden);
+  }
+});
+document.addEventListener('change', (ev) => { if (ev.target.classList?.contains('jc-pair')) joycon.pair = ev.target.checked; });
+joycon.onChange(renderJoyCon);
+renderJoyCon();
 
 // Files were loaded on an earlier visit: start straight away. Add ?pick to the address to choose a folder instead.
 if (hasCache && !new URLSearchParams(location.search).has('pick')) {

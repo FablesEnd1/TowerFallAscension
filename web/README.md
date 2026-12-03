@@ -17,6 +17,10 @@ plus a small loader. No game files are hosted.
      the engine a fixed 4-slot, standard-layout view, keeps a controller's slot through short Bluetooth
      drop-outs, cleans out-of-range/NaN values and turns a D-pad "hat" axis into D-pad buttons.
    - save directory → `/save`, an IndexedDB-backed folder (synced every 5 s and when the tab is hidden)
+   - Switch 2 Joy-Con (L/R) and Pro Controller 2: browsers don't expose them as gamepads, so `joycon2.js`
+     connects over Web Bluetooth (Chrome/Edge), decodes their input reports (layout from the open-source
+     libjoy2 / joycon2pc projects) and feeds them into `gamepads.js` as standard-layout pads. A lone Joy-Con
+     is one player held sideways; an L + R pair can be one controller. `?jcdebug` logs raw reports.
 4. FNA renders through FNA3D → WebGL 2 (shaders translated by MojoShader). Audio, including XACT music,
    goes through FAudio → SDL → Web Audio. `requestAnimationFrame` drives `Game.Tick()`.
 
