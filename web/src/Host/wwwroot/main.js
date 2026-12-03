@@ -1,3 +1,5 @@
+import './gamepads.js'; // must run before the engine loads: makes Bluetooth/odd controllers safe
+
 const GAME_ROOT = ''; // FNA's TitleContainer resolves Content/ against the app base directory (/)
 const SAVE_DIR = '/save';
 const CACHE_DB = 'towerfall-web-files';
@@ -147,9 +149,10 @@ async function loadCachedFiles() {
   db.close();
   return out;
 }
-try {
-  if ((await loadCachedFiles()).some(([rel]) => rel === 'TowerFall.exe')) $('cached').hidden = false;
-} catch { /* no cache yet */ }
+let cachedEntries = [];
+try { cachedEntries = await loadCachedFiles(); } catch { /* no cache yet */ }
+const hasCache = cachedEntries.some(([rel]) => rel === 'TowerFall.exe');
+if (hasCache) $('cached').hidden = false;
 
 // ---------- 3. Game files ----------
 // Only the parts of the install the game actually reads.
@@ -226,11 +229,24 @@ function showHud(text, ok = true) {
   clearTimeout(hudTimer);
   hudTimer = setTimeout(() => $('hud').classList.remove('visible'), 3000);
 }
+// One bad frame (e.g. a controller dropping out mid-update) shouldn't end the game: skip it and
+// carry on. Only stop if the errors keep coming.
+const MAX_BAD_FRAMES = 120;
+let badFrames = 0;
 function runLoop() {
-  showHud('Running');
+  showHud(navigator.userActivation && !navigator.userActivation.hasBeenActive
+    ? 'Running · click or press a key to turn on sound' : 'Running');
   const frame = (now) => {
-    const e = exports.Frame();
-    if (e) return fail('start', 'The game stopped with an error.', e);
+    let e;
+    try { e = exports.Frame(); } catch (ex) { e = String(ex && (ex.stack || ex)); }
+    if (e) {
+      badFrames++;
+      if (badFrames === 1) console.warn('Frame error (continuing):', e);
+      if (badFrames >= MAX_BAD_FRAMES) return fail('start', 'The game stopped with an error.', e);
+      requestAnimationFrame(frame);
+      return;
+    }
+    badFrames = 0;
     frames++;
     if (now - lastFpsTime >= 1000) {
       const fps = Math.round((frames * 1000) / (now - lastFpsTime));
@@ -275,6 +291,15 @@ $('cached').addEventListener('click', async () => {
 });
 
 $('fullscreen').addEventListener('click', () => $('game').requestFullscreen?.());
+
+// Files were loaded on an earlier visit: start straight away. Add ?pick to the address to choose a folder instead.
+if (hasCache && !new URLSearchParams(location.search).has('pick')) {
+  status('Found your saved game files — starting automatically…');
+  const entries = cachedEntries; cachedEntries = [];
+  boot(entries);
+} else {
+  cachedEntries = [];
+}
 
 // Expose for automated testing.
 globalThis.towerfallWeb = { boot, FS, exports };

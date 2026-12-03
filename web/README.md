@@ -8,11 +8,14 @@ plus a small loader. No game files are hosted.
 
 1. The player picks their TowerFall install folder (Windows/GOG/Steam XNA build; Dark World optional).
 2. `main.js` copies `TowerFall.exe`, `Content/`, `DarkWorldContent/` and `Workshop/` into the
-   in-memory file system. It also keeps a copy in the browser's IndexedDB, so later visits can skip the picker.
+   in-memory file system. It also keeps a copy in the browser's IndexedDB, and later visits start the game
+   from that copy automatically (add `?pick` to the URL to choose a folder instead).
 3. `Patcher.cs` rewrites the game assembly **in memory** with Mono.Cecil:
    - XNA 4.0 references → FNA
    - SharpDX DirectInput and WinForms → no-op stubs (`src/Stubs`). Gamepads still work through FNA's
-     `GamePad`, which SDL maps to the browser Gamepad API.
+     `GamePad`, which SDL maps to the browser Gamepad API. `gamepads.js` sits in front of that API: it gives
+     the engine a fixed 4-slot, standard-layout view, keeps a controller's slot through short Bluetooth
+     drop-outs, cleans out-of-range/NaN values and turns a D-pad "hat" axis into D-pad buttons.
    - save directory → `/save`, an IndexedDB-backed folder (synced every 5 s and when the tab is hidden)
 4. FNA renders through FNA3D → WebGL 2 (shaders translated by MojoShader). Audio, including XACT music,
    goes through FAudio → SDL → Web Audio. `requestAnimationFrame` drives `Game.Tick()`.
