@@ -28,8 +28,8 @@ const changed = () => listeners.forEach((f) => { try { f(); } catch (e) { consol
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hex = (dv) => Array.from(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength), (b) => b.toString(16).padStart(2, '0')).join(' ');
 
-function kindFromName(name = '') {
-  const n = name.toLowerCase();
+function kindFromName(name) {
+  const n = String(name || '').toLowerCase(); // some controllers don't give the browser a name
   if (/\(l\)|\bleft\b/.test(n)) return 'L';
   if (/\(r\)|\bright\b/.test(n)) return 'R';
   if (n.includes('pro')) return 'Pro';
@@ -190,28 +190,48 @@ async function setLed(p) {
   await write(p, [0x09, 0x91, 0x01, 0x07, 0x00, 0x08, 0x00, 0x00, ledMask(Math.max(0, slot)), 0, 0, 0, 0, 0, 0, 0]);
 }
 
+const hooked = new WeakSet();
+function setName(p) {
+  const known = { L: 'Joy-Con 2 (L)', R: 'Joy-Con 2 (R)', Pro: 'Pro Controller 2' };
+  p.name = (p.lockedKind && known[p.kind]) || p.device.name || 'Joy-Con 2';
+}
+
 async function setup(p) {
   p.status = 'connecting…'; changed();
   const server = await p.device.gatt.connect();
   const svc = await server.getPrimaryService(SERVICE);
   try { p.cmd = await svc.getCharacteristic(COMMAND); } catch { p.cmd = null; }
 
-  // Prefer the per-model input report; fall back to the common one.
-  let ch = null;
-  const order = [p.kind, 'L', 'R', 'Pro'].filter((k, i, a) => k && a.indexOf(k) === i);
-  for (const k of order) {
-    try { ch = await svc.getCharacteristic(MODEL_INPUT[k]); p.kind = k; p.layout = 'model'; break; } catch { /* not this model */ }
+  // Prefer the per-model input report; fall back to the common one. If the controller didn't say
+  // which model it is (no name) and has more than one per-model report, listen to all of them and
+  // keep the one that actually sends data (see onReport).
+  const found = [];
+  for (const k of ['L', 'R', 'Pro']) {
+    try { found.push({ kind: k, ch: await svc.getCharacteristic(MODEL_INPUT[k]) }); } catch { /* not this model */ }
   }
-  if (!ch) { ch = await svc.getCharacteristic(COMMON_INPUT); p.layout = 'common'; p.kind = p.kind || 'Pro'; }
-  p.name = { L: 'Joy-Con 2 (L)', R: 'Joy-Con 2 (R)', Pro: 'Pro Controller 2' }[p.kind] || p.device.name || 'Joy-Con 2';
+  let channels = found.filter((c) => c.kind === p.kind);
+  if (!channels.length) channels = found;
+  if (channels.length) {
+    p.layout = 'model';
+    if (channels.length === 1) { p.kind = channels[0].kind; p.lockedKind = p.kind; } else p.lockedKind = null;
+  } else {
+    channels = [{ kind: p.kind || 'Pro', ch: await svc.getCharacteristic(COMMON_INPUT) }];
+    p.layout = 'common'; p.kind = channels[0].kind; p.lockedKind = p.kind;
+  }
+  p.channels = channels;
+  setName(p);
 
-  if (!p.listening) {
-    ch.addEventListener('characteristicvaluechanged', (ev) => onReport(p, ev.target.value));
-    p.listening = true;
+  let subscribed = 0, lastError = null;
+  for (const c of channels) {
+    if (!hooked.has(c.ch)) {
+      hooked.add(c.ch);
+      c.ch.addEventListener('characteristicvaluechanged', (ev) => onReport(p, ev.target.value, c));
+    }
+    for (let attempt = 1; ; attempt++) {
+      try { await c.ch.startNotifications(); subscribed++; break; } catch (e) { lastError = e; if (attempt >= 3) break; await sleep(250 * attempt); }
+    }
   }
-  for (let attempt = 1; ; attempt++) {
-    try { await ch.startNotifications(); break; } catch (e) { if (attempt >= 3) throw e; await sleep(250 * attempt); }
-  }
+  if (!subscribed) throw lastError || new Error('the controller would not send input');
 
   if (p.layout === 'common') {
     // Some controllers only send real button data on this report after a read like this one.
@@ -232,9 +252,18 @@ async function setup(p) {
   setTimeout(() => { if (p.connected && !p.reports) { p.status = 'connected, but no input yet — press a button'; changed(); } }, 3000);
 }
 
-function onReport(p, dv) {
+function onReport(p, dv, channel) {
+  if (channel && p.lockedKind == null) {
+    // First report on one of several candidate channels: that tells us the model. Stop the others.
+    p.lockedKind = p.kind = channel.kind;
+    for (const c of p.channels || []) if (c !== channel) c.ch.stopNotifications().catch(() => {});
+    p.channels = [channel];
+    setName(p); changed();
+  } else if (channel && channel.kind !== p.lockedKind) {
+    return;
+  }
   p.reports = (p.reports || 0) + 1;
-  if (DEBUG && (p.reports < 5 || p.reports % 60 === 0)) console.log(`[joycon ${p.name}] ${dv.byteLength}B: ${hex(dv)}`);
+  if (DEBUG && (p.reports < 5 || p.reports % 60 === 0)) console.log(`[joycon ${p.name} ${p.layout}] ${dv.byteLength}B: ${hex(dv)}`);
   let s = null;
   try { s = p.layout === 'model' ? decodeModel(p.kind, dv) : decodeCommon(dv); } catch (e) { if (DEBUG) console.warn(e); }
   if (!s) return;
